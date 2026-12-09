@@ -1,0 +1,15 @@
+{
+  "name": "Fast Stock",
+  "short_name": "Fast Stock",
+  "description": "Offline stock book: items bought and sold, cost, credit and profit.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f5",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "fs-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "fs-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
