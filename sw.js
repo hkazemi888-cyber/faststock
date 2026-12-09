@@ -1,5 +1,5 @@
 // Offline support: serve from cache, refresh the cache in the background.
-const CACHE = 'faststock-v1';
+const CACHE = 'faststock-v2';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'fs-192.png', 'fs-512.png'];
 
 self.addEventListener('install', e => {

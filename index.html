@@ -93,7 +93,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 <dialog id="dlg"></dialog>
 <div id="toast" role="status"></div>
 <script>
-const VERSION = '1';
+const VERSION = '2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 let items = [], people = [], txs = [], cur = 'AED', lastBackup = '';
@@ -153,13 +153,16 @@ function calc() {
     const p = P.get(t.personId);
     if (p) {
       p.n++; p.last = t;
-      if (t.kind === 'sell' && t.credit) p.net += t.amount;
-      else if (t.kind === 'buy' && t.credit) p.net -= t.amount;
+      if (t.kind === 'sell' && t.credit) p.net += owedOf(t);
+      else if (t.kind === 'buy' && t.credit) p.net -= owedOf(t);
       else if (t.kind === 'pay') p.net += t.dir === 'in' ? -t.amount : t.amount;
     }
   }
   return { I, P, T };
 }
+// a credit entry can carry a first payment made at the time: only the rest goes on credit
+const owedOf = t => t.amount - (t.paid || 0);
+const payL = t => !t.credit ? 'cash' : t.paid ? `paid ${money(t.paid)}, ${money(owedOf(t))} on credit` : 'on credit';
 const balHTML = n => n > 0 ? `<b class="in">Owes you ${cm(n)}</b>` : n < 0 ? `<b class="out">You owe ${cm(-n)}</b>` : '<b>Settled</b>';
 
 // ---------- screens ----------
@@ -194,14 +197,14 @@ function paintItems(I) {
   const q = view.q.toLowerCase();
   const rows = items.filter(i => i.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name)).map(i => {
     const s = I.get(i.id);
-    return `<button class="row" data-item="${i.id}"><div class="ri"><b>${esc(i.name)}</b><small>Cost ${money(s.avg)} each · value ${money(Math.max(s.qty, 0) * s.avg)}</small></div><div class="ra"><b class="${s.qty <= 0 ? 'out' : ''}">${qf(s.qty)}</b><small>${esc(i.unit)}</small></div></button>`;
+    return `<button class="row" data-item="${i.id}"><div class="ri"><b>${esc(i.name)}</b><small>Cost ${money(s.avg)} each · value ${money(Math.max(s.qty, 0) * s.avg)}</small></div><div class="ra"><b class="${s.qty <= 0 ? 'out' : ''}">${qf(s.qty)}</b><small>in stock</small></div></button>`;
   }).join('');
   $('#ilist').innerHTML = rows ? `<div class="list">${rows}</div><p class="hint">Tap an item to see its purchases, sales and profit.</p>`
     : `<div class="empty">${items.length ? 'No item matches.' : 'No items yet.<br>Tap Buy to record your first purchase.'}</div>`;
 }
 const txLine = (t, who) => {
   const it = itemOf(t.itemId), p = personOf(t.personId);
-  const pay = t.credit ? 'on credit' : 'cash';
+  const pay = payL(t);
   if (t.kind === 'pay') return { a: (t.dir === 'in' ? 'Received payment' : 'Paid') + (who && p ? ' · ' + p.name : ''), b: [fmtDay(t.date), t.note].filter(Boolean).join(' · '), cls: t.dir === 'in' ? 'in' : 'out' };
   const head = `${t.kind === 'sell' ? 'Sold' : 'Bought'} ${qf(t.qty)}` + (who ? (p ? ' · ' + p.name : '') : ` × ${it ? it.name : '?'}`);
   return { a: head, b: [fmtDay(t.date), `${money(t.price)} each`, pay, t.note].filter(Boolean).join(' · '), cls: t.kind === 'sell' ? 'in' : 'out' };
@@ -211,9 +214,9 @@ function renderItem(m) {
   const i = itemOf(view.item), s = calc().I.get(i.id);
   const list = sorted().filter(t => t.itemId === i.id).reverse();
   m.innerHTML = `<div class="head"><button class="ibtn" data-back aria-label="Back">‹</button><b>${esc(i.name)}</b><button class="ibtn" data-edititem aria-label="Item settings">⋯</button></div>
-    <div class="stats c2"><div class="stat"><small>In stock</small><b class="${s.qty <= 0 ? 'out' : ''}">${qf(s.qty)} ${esc(i.unit)}</b></div><div class="stat"><small>Average cost</small><b>${cm(s.avg)}</b></div>
+    <div class="stats c2"><div class="stat"><small>In stock</small><b class="${s.qty <= 0 ? 'out' : ''}">${qf(s.qty)}</b></div><div class="stat"><small>Average cost</small><b>${cm(s.avg)}</b></div>
     <div class="stat"><small>Stock value</small><b>${cm(Math.max(s.qty, 0) * s.avg)}</b></div><div class="stat"><small>Profit so far</small><b class="${s.profit < 0 ? 'out' : 'in'}">${cm(s.profit)}</b></div>
-    <div class="stat"><small>Bought</small><b>${qf(s.bQ)} ${esc(i.unit)}</b><i>${cm(s.bA)}</i></div><div class="stat"><small>Sold</small><b>${qf(s.sQ)} ${esc(i.unit)}</b><i>${cm(s.sA)}</i></div></div>
+    <div class="stat"><small>Bought</small><b>${qf(s.bQ)}</b><i>${cm(s.bA)}</i></div><div class="stat"><small>Sold</small><b>${qf(s.sQ)}</b><i>${cm(s.sA)}</i></div></div>
     <div class="btns"><button class="btn" data-trade="buy">Buy</button><button class="btn pri" data-trade="sell">Sell</button></div>
     <h2>Movements</h2>${list.length ? `<div class="list">${txRows(list, true)}</div><p class="hint">Tap a line to change or delete it.</p>` : '<div class="empty">Nothing bought or sold yet.</div>'}`;
 }
@@ -257,7 +260,7 @@ function renderSummary(m) {
   }
   for (const s of I.values()) if (s.qty > 0) val += s.qty * s.avg;
   for (const s of P.values()) { if (s.net > 0) { owed += s.net; nOwed++; } else if (s.net < 0) { owe -= s.net; nOwe++; } }
-  const rows = [...by].sort((a, b) => b[1].p - a[1].p).map(([id, v]) => { const i = itemOf(id); return i ? `<button class="row" data-item="${id}"><div class="ri"><b>${esc(i.name)}</b><small>${qf(v.q)} ${esc(i.unit)} sold</small></div><div class="ra"><b class="${v.p < 0 ? 'out' : 'in'}">${money(v.p)}</b></div></button>` : ''; }).join('');
+  const rows = [...by].sort((a, b) => b[1].p - a[1].p).map(([id, v]) => { const i = itemOf(id); return i ? `<button class="row" data-item="${id}"><div class="ri"><b>${esc(i.name)}</b><small>${qf(v.q)} sold</small></div><div class="ra"><b class="${v.p < 0 ? 'out' : 'in'}">${money(v.p)}</b></div></button>` : ''; }).join('');
   m.innerHTML = `<div class="chips">${Object.entries(PERIODS).map(([k, l]) => `<button data-period="${k}" class="${view.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="stats c2"><div class="stat"><small>Sales</small><b>${cm(sales)}</b></div><div class="stat"><small>Purchases</small><b>${cm(buys)}</b></div>
     <div class="stat"><small>Profit on sales</small><b class="${profit < 0 ? 'out' : 'in'}">${cm(profit)}</b></div><div class="stat"><small>Stock value now</small><b>${cm(val)}</b></div></div>
@@ -298,10 +301,10 @@ function openTrade(o = {}) {
   const d = sheet(e ? 'Change entry' : 'New entry', `${seg('kind', [['buy', 'Buy'], ['sell', 'Sell']], kind)}
     <div><label for="t-person" id="t-pl"></label><input type="text" id="t-person" list="dl-people" autocomplete="off" value="${esc(p ? p.name : '')}"><datalist id="dl-people">${people.map(x => `<option value="${esc(x.name)}">`).join('')}</datalist></div>
     <div><label for="t-item">Item</label><input type="text" id="t-item" list="dl-items" autocomplete="off" value="${esc(i ? i.name : '')}"><datalist id="dl-items">${items.map(x => `<option value="${esc(x.name)}">`).join('')}</datalist><div class="hint" id="t-hint" style="margin:4px 2px 0"></div></div>
-    <div id="t-unitrow" hidden><label for="t-unit">Unit for this new item (bag, piece, kg…)</label><input type="text" id="t-unit" value="pcs" autocomplete="off"></div>
     <div class="two"><div><label for="t-qty">Quantity</label><input type="text" inputmode="decimal" id="t-qty" autocomplete="off" value="${e ? qf(e.qty).replace(/,/g, '') : ''}"></div><div><label for="t-price">Price each</label><input type="text" inputmode="decimal" id="t-price" autocomplete="off" value="${e ? e.price / 100 : ''}"></div></div>
     <div class="total"><div><small>Total</small><b id="t-total">${cur} 0</b></div><div style="text-align:end"><small id="t-pl2"></small><b id="t-profit" style="font-size:16px"></b></div></div>
     ${seg('credit', [['0', 'Cash'], ['1', 'On credit']], e && e.credit ? '1' : '0')}
+    <div id="t-paidrow" hidden><label for="t-paid" id="t-paidl"></label><input type="text" inputmode="decimal" id="t-paid" autocomplete="off" placeholder="0" value="${e && e.paid ? e.paid / 100 : ''}"></div>
     <div class="hint" id="t-chint" style="margin:0 2px"></div>
     <div class="two"><div><label for="t-date">Date</label><input type="date" id="t-date" value="${e ? e.date : today()}"></div><div><label for="t-note">Note (optional)</label><input type="text" id="t-note" autocomplete="off" value="${esc(e ? e.note : '')}"></div></div>
     <div class="btns" style="margin:4px 0 0"><button class="btn pri" id="t-save">Save</button></div>${e ? '<div class="btns" style="margin:0"><button class="btn danger" id="t-del">Delete this entry</button></div>' : ''}`);
@@ -309,17 +312,19 @@ function openTrade(o = {}) {
     const k = radio('kind'), I = calc().I, name = $('#t-item').value.trim(), it = items.find(x => same(x.name, name));
     const q = num($('#t-qty').value), pr = num($('#t-price').value), tot = q > 0 && pr >= 0 ? Math.round(q * pr * 100) : 0;
     $('#t-pl').textContent = k === 'buy' ? 'Supplier (bought from)' : 'Customer (sold to)';
-    $('#t-unitrow').hidden = !name || !!it;
     $('#t-total').textContent = cm(tot);
     let s = it ? { ...I.get(it.id) } : null;
     if (s && e && e.itemId === it.id) s.qty = r3(s.qty + (e.kind === 'sell' ? e.qty : -e.qty));   // stock before this entry
-    $('#t-hint').textContent = it ? `In stock: ${qf(s.qty)} ${it.unit} · cost ${money(s.avg)} each` : name ? 'New item. It will be added to your stock list.' : '';
+    $('#t-hint').textContent = it ? `In stock: ${qf(s.qty)} · cost ${money(s.avg)} each` : name ? 'New item. It will be added to your stock list.' : '';
     const over = k === 'sell' && s && q > s.qty, sell = k === 'sell' && s && tot > 0;
     $('#t-pl2').textContent = sell ? 'Profit on this sale' : '';
     $('#t-profit').textContent = sell ? cm(tot - Math.round(q * s.avg)) : '';
     $('#t-profit').className = sell && tot - Math.round(q * s.avg) < 0 ? 'out' : 'in';
-    const who = $('#t-person').value.trim() || (k === 'buy' ? 'the supplier' : 'the customer');
-    $('#t-chint').textContent = (over ? `You only have ${qf(s.qty)} in stock. You can still save it. ` : '') + (radio('credit') === '1' ? (k === 'sell' ? `On credit adds ${cm(tot)} to what ${who} owes you.` : `On credit adds ${cm(tot)} to what you owe ${who}.`) : '');
+    const who = $('#t-person').value.trim() || (k === 'buy' ? 'the supplier' : 'the customer'), cr = radio('credit') === '1';
+    const paid = Math.round((num($('#t-paid').value) || 0) * 100), rest = tot - paid;
+    $('#t-paidrow').hidden = !cr;
+    $('#t-paidl').textContent = k === 'buy' ? `Initial payment: paid now (${cur}, optional)` : `Initial payment: received now (${cur}, optional)`;
+    $('#t-chint').textContent = (over ? `You only have ${qf(s.qty)} in stock. You can still save it. ` : '') + (!cr ? '' : paid > tot ? 'The initial payment is more than the total.' : k === 'sell' ? `Adds ${cm(rest)} to what ${who} owes you.` : `Adds ${cm(rest)} to what you owe ${who}.`);
   };
   d.oninput = upd; upd();
   $('#t-save').onclick = async () => {
@@ -329,11 +334,13 @@ function openTrade(o = {}) {
     if (!(q > 0)) return toast('Enter the quantity');
     if (!(pr >= 0) || !(Math.round(q * pr * 100) > 0)) return toast('Enter the price each');
     if (credit && !pn) return toast(k === 'buy' ? 'Credit needs the supplier name' : 'Credit needs the customer name');
+    const paid = credit ? Math.round((num($('#t-paid').value) || 0) * 100) : 0;
+    if (paid < 0 || paid > Math.round(q * pr * 100)) return toast('The initial payment is more than the total');
     let it = items.find(x => same(x.name, iname));
-    if (!it) { it = { id: uid(), name: iname, unit: $('#t-unit').value.trim() || 'pcs' }; items.push(it); await put('items', it); }
+    if (!it) { it = { id: uid(), name: iname, unit: '' }; items.push(it); await put('items', it); }
     let per = pn ? people.find(x => same(x.name, pn)) : null;
     if (pn && !per) { per = { id: uid(), name: pn, wa: '' }; people.push(per); await put('people', per); }
-    const t = { id: e ? e.id : uid(), kind: k, personId: per ? per.id : '', itemId: it.id, qty: q, price: Math.round(pr * 100), amount: Math.round(q * pr * 100), credit, date: $('#t-date').value || today(), time: e ? e.time : nowTime(), note: $('#t-note').value.trim(), created: e ? e.created : new Date().toISOString() };
+    const t = { id: e ? e.id : uid(), kind: k, personId: per ? per.id : '', itemId: it.id, qty: q, price: Math.round(pr * 100), amount: Math.round(q * pr * 100), credit, paid, date: $('#t-date').value || today(), time: e ? e.time : nowTime(), note: $('#t-note').value.trim(), created: e ? e.created : new Date().toISOString() };
     await put('tx', t);
     if (e) txs[txs.findIndex(x => x.id === e.id)] = t; else txs.push(t);
     closeDlg(); toast('Saved'); render();
@@ -390,14 +397,13 @@ function openPerson(p) {
 function openItem(i) {
   const used = txs.some(t => t.itemId === i.id);
   sheet('Item', `<div><label for="i-name">Name</label><input type="text" id="i-name" autocomplete="off" value="${esc(i.name)}"></div>
-    <div><label for="i-unit">Unit (bag, piece, kg…)</label><input type="text" id="i-unit" autocomplete="off" value="${esc(i.unit)}"></div>
     <div class="btns" style="margin:4px 0 0"><button class="btn pri" id="i-save">Save</button></div>
     <div class="btns" style="margin:0"><button class="btn danger" id="i-del"${used ? ' disabled style="opacity:.5"' : ''}>Delete this item</button></div>${used ? '<p class="hint" style="margin:0 2px">An item can be deleted once its purchases and sales are deleted.</p>' : ''}`);
   $('#i-save').onclick = async () => {
     const name = $('#i-name').value.trim();
     if (!name) return toast('Enter the name');
     if (items.some(x => x !== i && same(x.name, name))) return toast('That item already exists');
-    i.name = name; i.unit = $('#i-unit').value.trim() || 'pcs';
+    i.name = name;
     await put('items', i); closeDlg(); toast('Saved'); render();
   };
   $('#i-del').onclick = async () => {
@@ -413,7 +419,7 @@ function statement(p) {
   for (const t of sorted().filter(t => t.personId === p.id)) {
     const it = itemOf(t.itemId);
     lines.push(t.kind === 'pay' ? `${d(t.date)} · ${t.dir === 'in' ? 'Received' : 'Paid'} ${cm(t.amount)}${t.note ? ' · ' + t.note : ''}`
-      : `${d(t.date)} · ${t.kind === 'sell' ? 'Sold' : 'Bought'} ${qf(t.qty)} ${it ? it.unit + ' ' + it.name : ''} × ${money(t.price)} = ${cm(t.amount)} · ${t.credit ? 'on credit' : 'cash'}${t.note ? ' · ' + t.note : ''}`);
+      : `${d(t.date)} · ${t.kind === 'sell' ? 'Sold' : 'Bought'} ${qf(t.qty)} ${it ? it.name : ''} × ${money(t.price)} = ${cm(t.amount)} · ${payL(t)}${t.note ? ' · ' + t.note : ''}`);
   }
   lines.push('', s.net > 0 ? `*Balance: ${p.name} owes ${cm(s.net)}*` : s.net < 0 ? `*Balance: owed to ${p.name}: ${cm(-s.net)}*` : '*Balance: settled*');
   return lines.join('\n');
@@ -446,8 +452,8 @@ async function doRestore(file) {
 function doCsv() {
   if (!txs.length) return toast('Nothing to export yet');
   const c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Date', 'Type', 'Person', 'Item', 'Unit', 'Quantity', 'Price each', 'Amount', 'Currency', 'Payment', 'Note']];
-  for (const t of sorted()) { const i = itemOf(t.itemId), p = personOf(t.personId); rows.push([t.date, t.kind === 'pay' ? (t.dir === 'in' ? 'Received' : 'Paid') : t.kind === 'sell' ? 'Sold' : 'Bought', p ? p.name : '', i ? i.name : '', i ? i.unit : '', t.kind === 'pay' ? '' : t.qty, t.kind === 'pay' ? '' : t.price / 100, t.amount / 100, cur, t.kind === 'pay' ? '' : t.credit ? 'Credit' : 'Cash', t.note]); }
+  const rows = [['Date', 'Type', 'Person', 'Item', 'Quantity', 'Price each', 'Amount', 'Paid at the time', 'Currency', 'Payment', 'Note']];
+  for (const t of sorted()) { const i = itemOf(t.itemId), p = personOf(t.personId); rows.push([t.date, t.kind === 'pay' ? (t.dir === 'in' ? 'Received' : 'Paid') : t.kind === 'sell' ? 'Sold' : 'Bought', p ? p.name : '', i ? i.name : '', t.kind === 'pay' ? '' : t.qty, t.kind === 'pay' ? '' : t.price / 100, t.amount / 100, t.kind === 'pay' ? '' : (t.credit ? (t.paid || 0) : t.amount) / 100, cur, t.kind === 'pay' ? '' : t.credit ? 'Credit' : 'Cash', t.note]); }
   giveFile(`faststock-${today()}.csv`, '﻿' + rows.map(r => r.map(c).join(',')).join('\r\n'), 'text/csv');
 }
 
