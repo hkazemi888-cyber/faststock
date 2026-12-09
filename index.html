@@ -93,7 +93,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 <dialog id="dlg"></dialog>
 <div id="toast" role="status"></div>
 <script>
-const VERSION = '2';
+const VERSION = '3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 let items = [], people = [], txs = [], cur = 'AED', lastBackup = '';
@@ -182,11 +182,10 @@ function backupBanner() {
   return old ? `<div class="warn"><span>${lastBackup ? 'It has been over 2 weeks since your last backup.' : 'No backup yet. Your records exist only on this phone.'}</span><button data-act="backup">Back up</button></div>` : '';
 }
 function renderStock(m) {
-  const { I, P } = calc();
-  let val = 0, owed = 0, owe = 0;
-  for (const s of I.values()) if (s.qty > 0) val += s.qty * s.avg;
-  for (const s of P.values()) s.net > 0 ? owed += s.net : owe -= s.net;
-  m.innerHTML = backupBanner() + `<div class="stats c3"><div class="stat"><small>Stock value</small><b>${money(val)}</b><i>${cur}</i></div><div class="stat"><small>Owed to you</small><b class="in">${money(owed)}</b><i>${cur}</i></div><div class="stat"><small>You owe</small><b class="out">${money(owe)}</b><i>${cur}</i></div></div>
+  const { I } = calc();
+  let val = 0, pcs = 0, kinds = 0;
+  for (const s of I.values()) if (s.qty > 0) { val += s.qty * s.avg; pcs = r3(pcs + s.qty); kinds++; }
+  m.innerHTML = backupBanner() + `<div class="stats c3"><div class="stat"><small>Items</small><b>${kinds}</b><i>in stock</i></div><div class="stat"><small>Total quantity</small><b>${qf(pcs)}</b><i>pieces</i></div><div class="stat"><small>Stock value</small><b>${money(val)}</b><i>${cur}</i></div></div>
     <div class="btns"><button class="btn" data-trade="buy">Buy</button><button class="btn pri" data-trade="sell">Sell</button></div>
     <input type="search" id="q" placeholder="Search item" aria-label="Search item" value="${esc(view.q)}">
     <h2>Items in stock</h2><div id="ilist"></div>`;
@@ -222,7 +221,9 @@ function renderItem(m) {
 }
 function renderPeople(m) {
   const { P } = calc();
-  m.innerHTML = `<div class="btns"><input type="search" id="pq" placeholder="Search name" aria-label="Search name" value="${esc(view.pq)}"><button class="btn sm pri" data-act="newperson">+ Person</button></div><div id="plist"></div>`;
+  let owed = 0, owe = 0;
+  for (const s of P.values()) s.net > 0 ? owed += s.net : owe -= s.net;
+  m.innerHTML = `<div class="stats c2"><div class="stat"><small>Owed to you</small><b class="in">${cm(owed)}</b></div><div class="stat"><small>You owe</small><b class="out">${cm(owe)}</b></div></div><div class="btns"><input type="search" id="pq" placeholder="Search name" aria-label="Search name" value="${esc(view.pq)}"><button class="btn sm pri" data-act="newperson">+ Person</button></div><div id="plist"></div>`;
   paintPeople(P);
 }
 function paintPeople(P) {
